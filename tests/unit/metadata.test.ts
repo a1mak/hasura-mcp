@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { HasuraResult } from '../../src/hasura/errors.js';
 import {
   allTables,
+  configuredQueryField,
   createMetadataReader,
   permissionMatrix,
+  tableKey,
   type Metadata,
   type MetadataFetcher,
   type MetadataSource,
@@ -129,5 +131,74 @@ describe('allTables', () => {
 
   it('returns an empty list for a source that does not exist', () => {
     expect(allTables(undefined)).toEqual([]);
+  });
+});
+
+describe('tableKey', () => {
+  it('joins schema and name with a dot', () => {
+    expect(tableKey({ schema: 'billing', name: 'ledger' })).toBe('billing.ledger');
+  });
+
+  it('keeps the schema for public tables', () => {
+    expect(tableKey({ schema: 'public', name: 'patient_consent' })).toBe('public.patient_consent');
+  });
+});
+
+describe('configuredQueryField', () => {
+  it('reads custom_name as the select root field', () => {
+    expect(
+      configuredQueryField({
+        table: { schema: 'billing', name: 'ledger' },
+        configuration: { custom_name: 'ledgerEntries' },
+      }),
+    ).toBe('ledgerEntries');
+  });
+
+  // Verified on v2.48.5: with both set, the select field is the
+  // custom_root_fields one and only the aggregate and by-pk fields keep the
+  // custom_name stem. Reading custom_name here would name the wrong field.
+  it('prefers custom_root_fields.select over custom_name', () => {
+    expect(
+      configuredQueryField({
+        table: { schema: 'billing', name: 'ledger' },
+        configuration: {
+          custom_name: 'ledgerEntries',
+          custom_root_fields: { select: 'bookkeeping' },
+        },
+      }),
+    ).toBe('bookkeeping');
+  });
+
+  it('reads custom_root_fields.select when no custom_name is set', () => {
+    expect(
+      configuredQueryField({
+        table: { schema: 'billing', name: 'ledger' },
+        configuration: { custom_root_fields: { select: 'bookkeeping' } },
+      }),
+    ).toBe('bookkeeping');
+  });
+
+  it('falls through when custom_root_fields renames something other than select', () => {
+    expect(
+      configuredQueryField({
+        table: { schema: 'billing', name: 'ledger' },
+        configuration: { custom_root_fields: { insert: 'addLedger' } },
+      }),
+    ).toBeNull();
+  });
+
+  it('falls through for a table Hasura reports with no configuration', () => {
+    expect(
+      configuredQueryField({ table: { schema: 'public', name: 'patient_consent' } }),
+    ).toBeNull();
+  });
+
+  it('falls through for the empty configuration a plain tracked table carries', () => {
+    expect(
+      configuredQueryField({
+        table: { schema: 'public', name: 'patient_consent' },
+        configuration: { column_config: {}, custom_root_fields: {} },
+      }),
+    ).toBeNull();
   });
 });
