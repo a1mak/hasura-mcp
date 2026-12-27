@@ -10,6 +10,8 @@ export type HasuraFailure =
   /** The endpoint could not be reached at all — wrong URL, engine down, DNS. */
   | { readonly kind: 'unreachable'; readonly detail: string }
   | { readonly kind: 'unauthorized'; readonly detail: string }
+  /** The endpoint answered, but does not serve this API at all. */
+  | { readonly kind: 'api-unavailable'; readonly path: string }
   /** A metadata or query API call the engine understood and refused. */
   | {
       readonly kind: 'api';
@@ -32,13 +34,26 @@ const asString = (value: unknown): string | null => (typeof value === 'string' ?
 
 const AUTH_CODES = new Set(['access-denied', 'invalid-headers', 'unauthorized']);
 
-export const classifyApiError = (body: unknown, status: number): HasuraFailure => {
+/**
+ * `requestPath` is the path the client asked for, which the body never carries.
+ * Without it a 404 cannot be told from an error about the request's contents.
+ */
+export const classifyApiError = (
+  body: unknown,
+  status: number,
+  requestPath: string,
+): HasuraFailure => {
   const { error, code, path } = (body ?? {}) as ApiErrorBody;
   const message = asString(error) ?? `Hasura returned HTTP ${String(status)}`;
   const errorCode = asString(code) ?? 'unknown';
 
   if (AUTH_CODES.has(errorCode) || status === 401) {
     return { kind: 'unauthorized', detail: message };
+  }
+  // A table or source the instance does not have answers `not-exists`, so this
+  // pair means the endpoint itself is absent rather than the thing asked for.
+  if (status === 404 && errorCode === 'not-found') {
+    return { kind: 'api-unavailable', path: requestPath };
   }
   return { kind: 'api', code: errorCode, message, path: asString(path) };
 };
@@ -69,6 +84,14 @@ export const describeFailure = (failure: HasuraFailure): string =>
     .with(
       { kind: 'unauthorized' },
       (f) => `Hasura rejected the admin secret (${f.detail}). Check HASURA_ADMIN_SECRET.`,
+    )
+    .with(
+      { kind: 'api-unavailable' },
+      (f) =>
+        `This Hasura instance does not serve ${f.path} (HTTP 404). Either the engine was ` +
+        `started without that API — HASURA_GRAPHQL_ENABLED_APIS must list \`metadata\` — or a ` +
+        `proxy in front of the endpoint does not forward the path. The GraphQL endpoint can ` +
+        `still work while this one does not, so retrying with different arguments will not help.`,
     )
     .with({ kind: 'api' }, (f) => (f.path === null ? f.message : `${f.message} (at ${f.path})`))
     .with({ kind: 'graphql' }, (f) =>
