@@ -116,6 +116,29 @@ describe('describeFailure', () => {
     expect(text).toMatch(/prox/i);
   });
 
+  // Verified on v2.48.5: with only `metadata` listed, /v1/graphql answers 404;
+  // with only `graphql`, the other three do. Naming the wrong one sends the
+  // reader to change a flag that was already correct.
+  it.each([
+    ['/v1/metadata', 'metadata'],
+    ['/v2/query', 'metadata'],
+    ['/v1/graphql/explain', 'metadata'],
+    ['/v1/graphql', 'graphql'],
+  ])('names the API that actually serves %s', (path, api) => {
+    const text = describeFailure({ kind: 'api-unavailable', path });
+
+    expect(text).toContain(path);
+    expect(text).toContain(`HASURA_GRAPHQL_ENABLED_APIS must list \`${api}\``);
+  });
+
+  it('claims no particular API for a path it does not know', () => {
+    const text = describeFailure({ kind: 'api-unavailable', path: '/v1/something-new' });
+
+    expect(text).toContain('/v1/something-new');
+    expect(text).toContain('HASURA_GRAPHQL_ENABLED_APIS');
+    expect(text).not.toMatch(/must list `/);
+  });
+
   it('omits the location when there is none', () => {
     expect(describeFailure({ kind: 'api', code: 'x', message: 'boom', path: null })).toBe('boom');
   });

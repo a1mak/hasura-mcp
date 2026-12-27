@@ -72,6 +72,19 @@ export const collectGraphqlErrors = (body: unknown): readonly GraphqlError[] => 
   });
 };
 
+/**
+ * Which `HASURA_GRAPHQL_ENABLED_APIS` entry serves each path this client calls.
+ * Verified on v2.48.5: with only `metadata` listed, `/v1/graphql` answers 404;
+ * with only `graphql`, the other three do. Explain and `/v2/query` belong to
+ * `metadata` despite their names.
+ */
+const SERVED_BY: Readonly<Record<string, string>> = {
+  '/v1/graphql': 'graphql',
+  '/v1/metadata': 'metadata',
+  '/v2/query': 'metadata',
+  '/v1/graphql/explain': 'metadata',
+};
+
 /** One sentence a tool can hand to an agent, naming the next move where there is one. */
 export const describeFailure = (failure: HasuraFailure): string =>
   match(failure)
@@ -85,14 +98,20 @@ export const describeFailure = (failure: HasuraFailure): string =>
       { kind: 'unauthorized' },
       (f) => `Hasura rejected the admin secret (${f.detail}). Check HASURA_ADMIN_SECRET.`,
     )
-    .with(
-      { kind: 'api-unavailable' },
-      (f) =>
+    .with({ kind: 'api-unavailable' }, (f) => {
+      const api = SERVED_BY[f.path];
+      const flag =
+        api === undefined
+          ? 'HASURA_GRAPHQL_ENABLED_APIS may not list the API that serves it'
+          : `HASURA_GRAPHQL_ENABLED_APIS must list \`${api}\``;
+
+      return (
         `This Hasura instance does not serve ${f.path} (HTTP 404). Either the engine was ` +
-        `started without that API — HASURA_GRAPHQL_ENABLED_APIS must list \`metadata\` — or a ` +
-        `proxy in front of the endpoint does not forward the path. The GraphQL endpoint can ` +
-        `still work while this one does not, so retrying with different arguments will not help.`,
-    )
+        `started without that API — ${flag} — or a proxy in front of the endpoint does not ` +
+        `forward the path. Other Hasura endpoints can work while this one does not, so ` +
+        `retrying with different arguments will not help.`
+      );
+    })
     .with({ kind: 'api' }, (f) => (f.path === null ? f.message : `${f.message} (at ${f.path})`))
     .with({ kind: 'graphql' }, (f) =>
       f.errors.map((e) => (e.path === null ? e.message : `${e.message} (at ${e.path})`)).join('; '),
