@@ -133,6 +133,40 @@ describe('where schema information actually lives', () => {
   });
 });
 
+describe('/v1/metadata error codes', () => {
+  // `not-found` is what the engine answers when it does not serve a path at
+  // all, and the tools turn that into a message about the server flag and the
+  // proxy. These pin that an error about the request's *contents* never wears
+  // the same code, which would send the caller after the wrong fix.
+  it('answers not-exists, not not-found, for a table it does not have', async () => {
+    const { status, body } = await metadata('pg_set_table_customization', {
+      source: 'default',
+      table: { schema: 'public', name: 'no_such_table' },
+      configuration: {},
+    });
+
+    expect(status).not.toBe(404);
+    expect(body).toMatchObject({ code: 'not-exists' });
+  });
+
+  it('answers not-exists, not not-found, for a source it does not have', async () => {
+    const { status, body } = await metadata('pg_track_table', {
+      source: 'ghost',
+      table: { schema: 'public', name: 'patient_consent' },
+    });
+
+    expect(status).not.toBe(404);
+    expect(body).toMatchObject({ code: 'not-exists' });
+  });
+
+  it('answers parse-failed, not not-found, for a command it does not know', async () => {
+    const { status, body } = await metadata('no_such_command');
+
+    expect(status).not.toBe(404);
+    expect(body).toMatchObject({ code: 'parse-failed' });
+  });
+});
+
 describe('query_root field descriptions', () => {
   const queryRootFields = async (): Promise<{ name: string; description: string | null }[]> => {
     const { body } = await graphql(

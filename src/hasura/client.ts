@@ -75,7 +75,7 @@ export const createClient = (
       });
     }
 
-    if (!response.ok) return err(classifyApiError(parsed, response.status));
+    if (!response.ok) return err(classifyApiError(parsed, response.status, path));
     return ok(parsed as T);
   };
 
