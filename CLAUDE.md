@@ -160,9 +160,20 @@ into whichever tool landed first.
 Open `decision` issues block specific build issues; resolve them in the issue, with the
 rationale in the closing comment, before writing the code they gate.
 
-**Two `gh` accounts.** Any GitHub write needs `gh auth switch --user a1mak` first and
-`gh auth switch --user mol-brackets` afterwards — the work account must end up active.
-Batch GitHub work into one script with a `trap` that restores on exit.
+**Every `gh` command in this repo runs as `a1mak`.** More than one account is
+authenticated on this machine and `a1mak` is not always the active one, so pass it per
+command — reads as much as writes:
+
+```sh
+GH_TOKEN=$(gh auth token --user a1mak) gh <anything>
+```
+
+Never `gh auth switch`: it changes global state for every repo, it strands the wrong
+account when a command fails partway, and it is easy to apply to writes alone and forget
+that `gh api`, `gh pr view` and `gh issue list` need it too.
+
+`git` needs none of this. Commits take the repo-local identity below, and `git push` takes
+the SSH key, which already resolves to `a1mak`. Neither consults `gh auth`.
 
 ## Git identity
 
@@ -173,4 +184,4 @@ user.name  = a1mak
 user.email = 8425956+a1mak@users.noreply.github.com
 ```
 
-The machine's *global* git identity is a work address. Never rely on it here, and check `git log` identity before pushing anything public.
+The machine's *global* git identity is a different one. Never rely on it here, and check `git log` identity before pushing anything public.
